@@ -1,23 +1,57 @@
+Here is a full workflow that finds the project folder by itself, so it works whether your files are at the top level or inside a subfolder. If the project files aren't found at all, it prints the repository's file list so we can see what went wrong.
 
+Open `.github/workflows/main.yml`, tap the pencil, delete everything, paste this, and tap **Commit changes**:
+
+```yaml
 name: Build PINDOOR APK
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Find the Android project folder
+        id: find
+        run: |
+          f=$(find . -name settings.gradle.kts | head -n 1)
+          if [ -z "$f" ]; then
+            echo "settings.gradle.kts NOT FOUND. Files in repo:"
+            find . -not -path "./.git/*" -type f | head -n 100
+            exit 1
+          fi
+          dir=$(dirname "$f")
+          echo "Project folder: $dir"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - run: gradle assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
+
+      - name: Build debug APK
+        working-directory: ${{ steps.find.outputs.dir }}
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: PINDOOR-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.find.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
+```
+
+**After it runs (about 5 to 8 minutes):**
+- **Green check:** open the run, scroll to **Artifacts**, and download **PINDOOR-debug-apk**.
+- **Red X:** tap **build**, open the step with the red X, and screenshot the lines near the bottom. If the failed step is **Find the Android project folder**, screenshot that step, because it lists the files in your repo.
